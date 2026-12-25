@@ -26,7 +26,7 @@ def load(user_id):
 
 def store(user_id, **values):
     with connect() as con:
-        con.execute("INSERT OR IGNORE INTO profiles VALUES(?,'','','','')", (user_id,))
+        con.execute("INSERT INTO profiles VALUES(?,'','','','') ON CONFLICT (user_id) DO NOTHING", (user_id,))
         for column, value in values.items():  # column names come from our own code only
             con.execute(f"UPDATE profiles SET {column}=? WHERE user_id=?", (value, user_id))
 

@@ -29,12 +29,12 @@ export default function Setup() {
   }
   const submit = async e => { e.preventDefault()
     if (!localStorage.getItem('token')) return go('/login')
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setNote('Creating your question…')
     try {
       const data = Object.fromEntries(new FormData(e.target))
       const first = await api('/interviews', data)
       go('/room', { state: { ...first, language: data.language } })
-    } catch (err) { setError(err.status === 401 ? 'Please log in again.' : err.message); setBusy(false) }
+    } catch (err) { setNote(''); setError(err.status === 401 ? 'Please log in again.' : err.message); setBusy(false) }
   }
   return <main className="wrap max-w-2xl py-10"><h1 className="h2">Set up your interview</h1>
     <form onSubmit={submit} className="grid gap-4 font-semibold sm:grid-cols-2">

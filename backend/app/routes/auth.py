@@ -1,7 +1,7 @@
-import hashlib, hmac, os, secrets, sqlite3, time
+import hashlib, hmac, os, secrets, time
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
-from app.database.db import connect
+from app.database.db import Duplicate, connect
 
 router = APIRouter(prefix="/api/auth")
 
@@ -31,10 +31,11 @@ def signup(data: Signup):
     salt = os.urandom(16)
     try:
         with connect() as con:
-            cur = con.execute("INSERT INTO users(name,email,salt,hash) VALUES(?,?,?,?)", (data.name, data.email.lower(), salt, digest(data.password, salt)))
-    except sqlite3.IntegrityError:
+            cur = con.execute("INSERT INTO users(name,email,salt,hash) VALUES(?,?,?,?) RETURNING id", (data.name, data.email.lower(), salt, digest(data.password, salt)))
+            user_id = cur.fetchone()[0]
+    except Duplicate:
         raise HTTPException(409, "This email already has an account")
-    return new_session(cur.lastrowid)
+    return new_session(user_id)
 
 
 @router.post("/login")

@@ -7,6 +7,7 @@ from app.routes.auth import current_user
 from app.routes.profile import load
 
 router = APIRouter(prefix="/api/interviews")
+DAILY_LIMIT = 5  # new interviews per user in 24 hours
 
 
 def track(interview_id):
@@ -39,19 +40,24 @@ def generate(config, history):
         return ask_question(config, history)
     except Exception as e:
         logging.exception("Question generation failed")
-        raise HTTPException(502, "Could not create a question. Check your API key and the backend terminal.") from e
+        raise HTTPException(502, "The AI is busy right now. Please try again in a minute.") from e
 
 
 @router.post("")
 def start(setup: Setup, user=Depends(current_user)):
+    with connect() as con:
+        used = con.execute("SELECT COUNT(*) FROM interviews i WHERE i.user_id=? AND (SELECT MIN(at) FROM activity WHERE interview_id=i.id)>?", (user["id"], time.time() - 86400)).fetchone()[0]
+    if used >= DAILY_LIMIT:
+        raise HTTPException(429, f"You can start {DAILY_LIMIT} interviews a day. Please try again later.")
     profile = load(user["id"])
     config = setup.model_dump() | {k: profile[k] for k in ("college", "degree", "skills", "resume")}
     question = generate(config, [])
     history = [{"question": question, "answer": None}]
     with connect() as con:
-        cur = con.execute("INSERT INTO interviews(user_id,config,history) VALUES(?,?,?)", (user["id"], json.dumps(config), json.dumps(history)))
-    track(cur.lastrowid)
-    return {"id": cur.lastrowid, "number": 1, "total": setup.questions, "question": question}
+        cur = con.execute("INSERT INTO interviews(user_id,config,history) VALUES(?,?,?) RETURNING id", (user["id"], json.dumps(config), json.dumps(history)))
+        interview_id = cur.fetchone()[0]
+    track(interview_id)
+    return {"id": interview_id, "number": 1, "total": setup.questions, "question": question}
 
 
 @router.post("/{interview_id}/answer")
@@ -99,7 +105,7 @@ def report(interview_id: int, user=Depends(current_user)):
     result["language"] = config["language"]
     result["overall"] = round(sum(i["score"] for i in result["items"]) * 10 / len(history))
     with connect() as con:
-        con.execute("INSERT OR REPLACE INTO reports VALUES(?,?)", (interview_id, json.dumps(result)))
+        con.execute("INSERT INTO reports VALUES(?,?) ON CONFLICT (interview_id) DO UPDATE SET report=excluded.report", (interview_id, json.dumps(result)))
     return result
 
 
